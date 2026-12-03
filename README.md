@@ -1,71 +1,124 @@
 # gnp-server
 
-Backend API for **GNP**, a feedback platform: form authoring, response collection, AI-derived topics/points, and analytics. Built with [Elysia](https://elysiajs.com) on [Bun](https://bun.com), backed by PostgreSQL via [Drizzle ORM](https://orm.drizzle.team).
+Backend API for **OpenGNP**, a feedback platform: form authoring, response collection, AI-derived topics, and analytics. Built with [Elysia](https://elysiajs.com) on [Bun](https://bun.com), backed by PostgreSQL (with pgvector) via [Drizzle ORM](https://orm.drizzle.team).
 
-## Tech stack
+OpenGNP has three parts. Set them up in this order:
 
-- **Runtime:** Bun
-- **Framework:** Elysia (`@elysiajs/cors`, `@elysiajs/jwt`, `@elysiajs/openapi`)
-- **Database:** PostgreSQL, accessed with `drizzle-orm` / `postgres`, migrations via `drizzle-kit`
-- **Validation:** Zod
+1. **gnp-server** (this repo): database + API
+2. [gnp-ai](../gnp-ai): AI pipeline that turns written answers into topics
+3. [gnp-client](../gnp-client): web app
 
-## Getting started
+## Prerequisites
 
-Install dependencies:
+| Tool | Version | Check |
+| --- | --- | --- |
+| [Bun](https://bun.com/docs/installation) | 1.3+ | `bun --version` |
+| [Docker](https://docs.docker.com/get-docker/) | any recent | `docker --version` |
+
+Docker is only used to run PostgreSQL. If you already have PostgreSQL 16+ with the [pgvector](https://github.com/pgvector/pgvector) extension, skip step 1 and use your own `DATABASE_URL`.
+
+## Installation
+
+### 1. Start PostgreSQL
 
 ```bash
+docker run -d --name gnp-postgres \
+  -e POSTGRES_USER=gnp -e POSTGRES_PASSWORD=gnp -e POSTGRES_DB=opengnp_db \
+  -p 5432:5432 pgvector/pgvector:pg16
+```
+
+Wait a few seconds for it to start, then enable pgvector:
+
+```bash
+docker exec gnp-postgres psql -U gnp -d opengnp_db -c "CREATE EXTENSION IF NOT EXISTS vector"
+```
+
+### 2. Install dependencies
+
+```bash
+cd gnp-server
 bun install
 ```
 
-Create a `.env` file in this directory (Bun loads it automatically):
+### 3. Configure environment
 
 ```bash
-PORT=3000
-JWT_SECRET=change-me
-DATABASE_URL=postgres://user:password@localhost:5432/gnp
-NODE_ENV=development
-CLIENT_URL=http://localhost:5173
+cp .env.example .env
 ```
 
-Run the dev server (watches for changes):
+Open `.env` and set the database URL to the container from step 1:
+
+```bash
+DATABASE_URL=postgres://gnp:gnp@localhost:5432/opengnp_db
+```
+
+The other values can stay as they are for local use, including the Microsoft sign-in IDs (see [Environment variables](#environment-variables)).
+
+### 4. Create the tables
+
+```bash
+bun run push
+```
+
+You should see `[✓] Changes applied`.
+
+### 5. Load sample data
+
+```bash
+bun run seed:dashboard   # admin account + a sample survey with 55 responses
+bun run seed:demo        # the public /demo survey with 214 responses for the AI to process
+```
+
+Both seeds can be run again; they replace only their own form. `seed:dashboard` also creates a local admin account for signing in without Microsoft (see [gnp-client](../gnp-client#signing-in-without-microsoft)). Never run the seeds against a production database.
+
+### 6. Start the server
 
 ```bash
 bun run dev
 ```
 
-Or run it without the watcher:
-
-```bash
-bun run start
-```
-
-The server logs its URL and API docs link on startup, e.g.:
+Expected output:
 
 ```
 Server running at http://localhost:3000
 API docs available at http://localhost:3000/docs
 ```
 
-## Environment variables
-
-| Variable       | Default                   | Description                                                        |
-| -------------- | -------------------------- | -------------------------------------------------------------------- |
-| `PORT`         | `3000`                     | Port the server listens on                                          |
-| `JWT_SECRET`   | `dev-secret`                | Secret used to sign/verify auth JWTs — set a real value outside dev |
-| `DATABASE_URL` | `""`                        | PostgreSQL connection string                                        |
-| `NODE_ENV`     | `development`               | Runtime environment                                                  |
-| `CLIENT_URL`   | `http://localhost:5173`     | Allowed CORS origin (credentials enabled)                            |
-
-## Database
-
-Schema lives in [src/db/schema.ts](src/db/schema.ts), managed with Drizzle Kit ([drizzle.config.ts](drizzle.config.ts)).
+### 7. Check it works
 
 ```bash
-bun run generate   # generate a migration from schema changes
-bun run push       # push schema directly to the database (no migration files)
-bun run pull       # introspect an existing database into the schema
-bun run seed       # populate the database with mock data
+curl http://localhost:3000/api/health
 ```
+
+Expected: `{"status":"ok","service":"gnp-backend","database":"connected"}`
+
+You can also open http://localhost:3000/docs to browse the API.
+
+Leave the server running and continue with [gnp-ai](../gnp-ai).
+
+## Environment variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3000` | Port the server listens on |
+| `JWT_SECRET` | `dev-secret` | Secret for signing auth tokens. Set a real value outside development |
+| `DATABASE_URL` | none | PostgreSQL connection string (required) |
+| `NODE_ENV` | `development` | Runtime environment |
+| `CLIENT_URL` | `http://localhost:5173` | Allowed CORS origin (the web app) |
+| `MICROSOFT_CLIENT_ID` | project's app ID in `.env.example` | Microsoft (Entra ID) sign-in app ID; must match the client's `VITE_MSAL_CLIENT_ID` |
+| `MICROSOFT_TENANT_ID` | `common` | `common`, `organizations`, or a directory GUID |
+| `MINIO_ENDPOINT`, `MINIO_PORT`, `MINIO_USE_SSL`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET` | see `.env.example` | Object storage for form cover images. Optional; everything else works without it |
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `bun run dev` | Start with file watching |
+| `bun run start` | Start without watching |
+| `bun test` | Run the test suite |
+| `bun run push` | Apply [src/db/schema.ts](src/db/schema.ts) to the database |
+| `bun run seed:dashboard` | Admin account + sample survey |
+| `bun run seed:demo` | Public demo survey (answers left for the AI) |
 
 ## Project structure
 
@@ -78,45 +131,15 @@ src/
   validators/   Zod request schemas
   middleware/   auth, error handling, logging
   plugins/      JWT and OpenAPI plugin setup
-  db/           Drizzle schema, relations, generated SQL migrations
-  seed/         database seed script
-  utils/        shared helpers (cookies, errors, responses, params, password)
+  db/           Drizzle schema and relations
+  seed/         sample data scripts
+  utils/        shared helpers
 ```
 
 ## Authentication
 
-Auth is JWT-based (`@elysiajs/jwt`), issued by `/api/auth/login` or `/api/auth/register`. The token is returned in the response body **and** set as an httpOnly cookie, so clients can use either:
+Users sign in with Microsoft (`/api/auth/microsoft`); the server verifies the ID token against `MICROSOFT_CLIENT_ID` and creates the account on first sign-in. Admin accounts can also sign in with email and password (`/api/auth/login`). The token is returned in the response body and set as an httpOnly cookie.
 
-- `Authorization: Bearer <token>` header (API clients, the docs "Authorize" button)
-- The httpOnly auth cookie (browser clients)
+## Deployment
 
-## API overview
-
-Interactive OpenAPI docs (Scalar UI) are served at **`/docs`** once the server is running. All routes below are mounted under `/api`.
-
-| Resource          | Prefix                | Notes                                                             |
-| ------------------ | ---------------------- | ------------------------------------------------------------------ |
-| Auth               | `/api/auth`            | `register`, `login`, `logout`                                     |
-| Users              | `/api/users`            | Current user, organization members                                 |
-| Organizations      | `/api/orgs`             | Public list, used at registration                                  |
-| Folders            | `/api/folders`          | Group forms, owned by an admin                                     |
-| Forms              | `/api/forms`            | Authoring, fields/options, public respondent view                  |
-| Feedback           | `/api/feedback`         | Submitting and reviewing form responses                            |
-| Topics             | `/api/topics`           | AI-derived canonical topics and trends                             |
-| Analytics          | `/api/analytics`        | Aggregate dashboards over an admin's forms                         |
-
-Also available outside `/api`:
-
-- `GET /` — liveness check
-- `GET /api/health` — health check, reports whether `DATABASE_URL` is configured
-- `GET /docs` — OpenAPI documentation
-
-Most endpoints require authentication (Bearer token or auth cookie). A few are intentionally public or optionally authenticated:
-
-- `GET /api/forms/:id/public` — respondent-facing view of a form (enforces the form's status/access type)
-- `POST /api/feedback` — submit a response; an optional Bearer token enables org/allowed-user checks and one-response-per-person enforcement
-- `GET /api/orgs` — organization list for the registration form
-
-## Data model
-
-The schema centers on **organizations → users → folders → forms → fields/options → submissions → answers**, plus an AI pipeline layer that turns answers into **points**, clusters them into **canonical topics**, and tracks **topic trends** over time. See [src/db/schema.ts](src/db/schema.ts) for the full table definitions.
+Production runs in Docker; see [deploy/README.md](deploy/README.md).

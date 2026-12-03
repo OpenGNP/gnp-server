@@ -10,7 +10,7 @@
  * Unlike src/seed/seed.ts this does NOT wipe every table — it upserts the org/admin/
  * topics and replaces just its own form. Run:  bun run src/seed/dashboardSeed.ts
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
@@ -329,13 +329,13 @@ async function findOrCreateFolder(adminId: number) {
   );
 }
 
-async function findOrCreateTopics() {
+async function findOrCreateTopics(formId: number) {
   const byName = new Map<string, number>();
   for (const topic of TOPICS) {
     const [existing] = await db
       .select({ id: canonicalTopics.id })
       .from(canonicalTopics)
-      .where(eq(canonicalTopics.canonicalName, topic.name))
+      .where(and(eq(canonicalTopics.formId, formId), eq(canonicalTopics.canonicalName, topic.name)))
       .limit(1);
 
     if (existing) {
@@ -347,13 +347,11 @@ async function findOrCreateTopics() {
       db
         .insert(canonicalTopics)
         .values({
+          formId,
           canonicalName: topic.name,
           canonicalSummary: topic.summary,
           representativeKeywords: topic.keywords,
           topicSize: 0,
-          status: "active",
-          firstDetectedAt: daysAgo(120),
-          lastUpdatedAt: daysAgo(0),
           createdAt: daysAgo(120),
         })
         .returning(),
@@ -367,10 +365,20 @@ async function main() {
   const org = await findOrCreateOrg();
   const admin = await findOrCreateAdmin(org.id);
   const folder = await findOrCreateFolder(admin.id);
-  const topicIds = await findOrCreateTopics();
 
   // Replace any prior run of this form (cascades to its fields/options/submissions/answers/points).
-  await db.delete(forms).where(and(eq(forms.adminId, admin.id), eq(forms.formTitle, FORM_TITLE)));
+  const priorForm = and(eq(forms.adminId, admin.id), eq(forms.formTitle, FORM_TITLE));
+  // Points first: the topic cascade would null their topic while they're still "assigned".
+  await db.delete(points).where(
+    inArray(
+      points.canonicalTopicId,
+      db
+        .select({ id: canonicalTopics.id })
+        .from(canonicalTopics)
+        .where(inArray(canonicalTopics.formId, db.select({ id: forms.id }).from(forms).where(priorForm))),
+    ),
+  );
+  await db.delete(forms).where(priorForm);
 
   const startDaysAgo = 60;
   const form = await one(
@@ -396,6 +404,7 @@ async function main() {
       })
       .returning(),
   );
+  const topicIds = await findOrCreateTopics(form.id);
 
   // Fields --------------------------------------------------------------
   type ChoiceField = { id: number; optionIds: Map<string, number> };
@@ -618,7 +627,7 @@ async function main() {
 
     await db
       .update(canonicalTopics)
-      .set({ topicSize: topicPoints.length, lastUpdatedAt: daysAgo(0) })
+      .set({ topicSize: topicPoints.length, updatedAt: daysAgo(0) })
       .where(eq(canonicalTopics.id, topicId));
   }
 

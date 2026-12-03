@@ -256,7 +256,7 @@ export const aiModelRuns = pgTable("ai_model_runs", {
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`),
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
-	index("idx_ai_model_runs_form").using("btree", table.formId.asc().nullsLast().op("int4_ops"), table.startedAt.desc().nullsFirst().op("int4_ops")),
+	index("idx_ai_model_runs_form").using("btree", table.formId.asc().nullsLast().op("int4_ops"), table.startedAt.desc().nullsFirst().op("timestamptz_ops")),
 	foreignKey({
 			columns: [table.formId],
 			foreignColumns: [forms.id],
@@ -344,7 +344,7 @@ export const formOpens = pgTable("form_opens", {
 	formId: integer("form_id").notNull(),
 	openedAt: timestamp("opened_at", { withTimezone: true, mode: 'string' }).default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => [
-	index("idx_form_opens_user_recent").using("btree", table.userId.asc().nullsLast().op("int4_ops"), table.openedAt.desc().nullsFirst().op("int4_ops")),
+	index("idx_form_opens_user_recent").using("btree", table.userId.asc().nullsLast().op("int4_ops"), table.openedAt.desc().nullsFirst().op("timestamptz_ops")),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [users.id],
