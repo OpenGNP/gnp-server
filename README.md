@@ -58,9 +58,10 @@ The other values can stay as they are for local use, including the Microsoft sig
 
 ```bash
 bun run push
+bun run db:triggers
 ```
 
-You should see `[✓] Changes applied`.
+`push` should print `[✓] Changes applied`. `db:triggers` adds the functions and triggers from [src/db/triggers.sql](src/db/triggers.sql) (live dashboard updates, `updated_at`), which `push` cannot create.
 
 ### 5. Load sample data
 
@@ -117,6 +118,7 @@ Leave the server running and continue with [gnp-ai](../gnp-ai).
 | `bun run start` | Start without watching |
 | `bun test` | Run the test suite |
 | `bun run push` | Apply [src/db/schema.ts](src/db/schema.ts) to the database |
+| `bun run db:triggers` | Apply [src/db/triggers.sql](src/db/triggers.sql) (run after `push`) |
 | `bun run seed:dashboard` | Admin account + sample survey |
 | `bun run seed:demo` | Public demo survey (answers left for the AI) |
 

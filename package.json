@@ -13,7 +13,8 @@
     "demo:snapshot": "bun run src/seed/demoSnapshot.ts",
     "generate": "bunx drizzle-kit generate",
     "pull": "bunx drizzle-kit pull",
-    "push": "bunx drizzle-kit push"
+    "push": "bunx drizzle-kit push",
+    "db:triggers": "bun -e \"import { queryClient } from './src/db/client'; await queryClient.file('src/db/triggers.sql').simple(); await queryClient.end()\""
   },
   "devDependencies": {
     "@types/bun": "^1.3.14",
